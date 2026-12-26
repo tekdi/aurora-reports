@@ -9,9 +9,9 @@ import {
   ExternalCourseApiResponse,
   ExternalQuestionSetApiResponse,
   ExternalContentApiResponse,
-  PrathamApiRequest, 
-  PrathamApiResponse, 
-  PrathamContentData 
+  SearchApiRequest, 
+  SearchApiResponse, 
+  SearchContentData 
 } from '../types/cron.types';
 import { StructuredLogger } from '../utils/logger';
 
@@ -30,10 +30,7 @@ export class ExternalApiService {
       timeout: this.config.externalApi.timeout,
       headers: {
         'Content-Type': 'application/json',
-        'User-Agent': 'Shiksha-Reports-Cron/1.0',
-        'sec-ch-ua': '"Not;A=Brand";v="99", "Google Chrome";v="139", "Chromium";v="139"',
-        'sec-ch-ua-mobile': '?0',
-        'sec-ch-ua-platform': '"macOS"',
+        'User-Agent': 'Aurora-Reports/1.0',
       },
     });
 
@@ -45,6 +42,10 @@ export class ExternalApiService {
     // Request interceptor
     this.axiosInstance.interceptors.request.use(
       (config) => {
+        // No default URL: refuse relative requests when the gateway URL is not set
+        if (!config.baseURL && config.url && !/^https?:\/\//i.test(config.url)) {
+          return Promise.reject(new Error('MIDDLEWARE_SERVICE_BASE_URL is not set'));
+        }
         return config;
       },
       (error) => {
@@ -69,7 +70,7 @@ export class ExternalApiService {
   }
 
   /**
-   * Fetch course data from Pratham Digital API
+   * Fetch course data from content search API
    * Fetches Live (created) and Retired+Unlisted (updated) courses
    */
   async fetchCourseData(): Promise<ExternalCourseApiResponse> {
@@ -112,7 +113,7 @@ export class ExternalApiService {
   }
 
   /**
-   * Fetch question set data from Pratham Digital API (for future use)
+   * Fetch question set data from content search API (for future use)
    * Fetches Live (created) and Retired+Unlisted (updated) question sets
    */
   async fetchQuestionSetData(): Promise<ExternalQuestionSetApiResponse> {
@@ -155,7 +156,7 @@ export class ExternalApiService {
   }
 
   /**
-   * Fetch content data from Pratham Digital API
+   * Fetch content data from content search API
    */
   async fetchContentData(): Promise<ExternalContentApiResponse> {
     try {
@@ -197,7 +198,7 @@ export class ExternalApiService {
   /**
    * Make the actual API request
    */
-  private async makeApiRequest(dataType: 'course' | 'questionSet' | 'content'): Promise<AxiosResponse<PrathamApiResponse>> {
+  private async makeApiRequest(dataType: 'course' | 'questionSet' | 'content'): Promise<AxiosResponse<SearchApiResponse>> {
     const dataTypeConfig = this.config.dataTypes[dataType];
     
     // Get date for filtering (custom date or previous day in IST)
@@ -209,7 +210,7 @@ export class ExternalApiService {
     //   useCurrentDate: this.config.dateFilter.useCurrentDate,
     // });
     
-    const requestBody: PrathamApiRequest = {
+    const requestBody: SearchApiRequest = {
       request: {
         filters: {
           status: ['Live'],
@@ -240,13 +241,13 @@ export class ExternalApiService {
   private async makeQuestionSetApiRequest(
     statusArray: string[],
     dateField: 'createdOn' | 'lastUpdatedOn',
-  ): Promise<AxiosResponse<PrathamApiResponse>> {
+  ): Promise<AxiosResponse<SearchApiResponse>> {
     const dataTypeConfig = this.config.dataTypes.questionSet;
     
     // Get date for filtering (custom date or previous day in IST)
     const filterDate = this.config.dateFilter.customDate || this.getPreviousDayIST();
     
-    const requestBody: PrathamApiRequest = {
+    const requestBody: SearchApiRequest = {
       request: {
         filters: {
           status: statusArray,
@@ -277,13 +278,13 @@ export class ExternalApiService {
   private async makeCourseApiRequest(
     statusArray: string[],
     dateField: 'createdOn' | 'lastUpdatedOn',
-  ): Promise<AxiosResponse<PrathamApiResponse>> {
+  ): Promise<AxiosResponse<SearchApiResponse>> {
     const dataTypeConfig = this.config.dataTypes.course;
     
     // Get date for filtering (custom date or previous day in IST)
     const filterDate = this.config.dateFilter.customDate || this.getPreviousDayIST(); 
     
-    const requestBody: PrathamApiRequest = {
+    const requestBody: SearchApiRequest = {
       request: {
         filters: {
           status: statusArray,
@@ -310,36 +311,36 @@ export class ExternalApiService {
   /**
    * Process the API response and extract course data
    */
-  private processApiResponse(response: AxiosResponse<PrathamApiResponse>, dataType: 'course' | 'questionSet' | 'content'): ExternalCourseApiResponse | ExternalQuestionSetApiResponse | ExternalContentApiResponse {
+  private processApiResponse(response: AxiosResponse<SearchApiResponse>, dataType: 'course' | 'questionSet' | 'content'): ExternalCourseApiResponse | ExternalQuestionSetApiResponse | ExternalContentApiResponse {
     const { data, status } = response;
 
     if (status !== 200) {
       throw new Error(`API returned status ${status}`);
     }
 
-    // Check if the response has the expected Pratham API structure
+    // Check if the response has the expected content search API structure
     if (!data.result) {
-      throw new Error('Invalid Pratham API response structure - missing result');
+      throw new Error('Invalid content search API response structure - missing result');
     }
 
     // Handle different response structures for Course vs QuestionSet vs Content
-    let prathamData: any[] = [];
+    let searchData: any[] = [];
     let convertedData: any[] = [];
     
     if (Array.isArray((data.result as any).content)) {
       // Course/Content API response structure
-      prathamData = (data.result as any).content;
+      searchData = (data.result as any).content;
       if (dataType === 'content') {
-        convertedData = this.convertPrathamToContentFormat(prathamData);
+        convertedData = this.convertSearchToContentFormat(searchData);
       } else {
-        convertedData = this.convertPrathamToLegacyFormat(prathamData);
+        convertedData = this.convertSearchToCourseFormat(searchData);
       }
     } else if (Array.isArray((data.result as any).QuestionSet)) {
       // QuestionSet API response structure
-      prathamData = (data.result as any).QuestionSet;
-      convertedData = this.convertPrathamToQuestionSetFormat(prathamData);
+      searchData = (data.result as any).QuestionSet;
+      convertedData = this.convertSearchToQuestionSetFormat(searchData);
     } else {
-      throw new Error('Invalid Pratham API response structure - no content or QuestionSet found');
+      throw new Error('Invalid content search API response structure - no content or QuestionSet found');
     }
 
     if (dataType === 'course') {
@@ -361,24 +362,24 @@ export class ExternalApiService {
   }
 
   /**
-   * Convert Pratham API data to legacy format for backward compatibility
+   * Convert content search API data to legacy format for backward compatibility
    */
-  convertPrathamToLegacyFormat(prathamData: any[]): ExternalCourseData[] {
-    return prathamData
+  convertSearchToCourseFormat(searchData: any[]): ExternalCourseData[] {
+    return searchData
       .filter((item) => item && item.identifier)
       .map((item) => ({
         identifier: item.identifier,
         name: item.name || null,
         author: item.author || null,
-        primaryuser: null, // Not available in Pratham API
+        primaryuser: null, // Not available in content search API
         se_domains: item.se_domains ? JSON.stringify(item.se_domains) : null,
         contentlanguage: item.contentLanguage ? JSON.stringify(item.contentLanguage) : null,
         status: item.status ? item.status.toLowerCase() : 'live',
         targetagegroup: item.targetAgeGroup ? JSON.stringify(item.targetAgeGroup) : null,
-        se_subdomains: null, // Not available in Pratham API
+        se_subdomains: null, // Not available in content search API
         childnodes: item.childNodes ? JSON.stringify(item.childNodes) : null,
         keywords: item.keywords ? JSON.stringify(item.keywords) : null,
-        channel: item.channel || 'pratham',
+        channel: item.channel || null,
         lastpublishedon: item.lastPublishedOn || item.createdOn || null,
         createdby: item.createdBy || null,
         program: item.program ? JSON.stringify(item.program) : null,
@@ -389,10 +390,10 @@ export class ExternalApiService {
   }
 
   /**
-   * Convert Pratham API data to QuestionSet format
+   * Convert content search API data to QuestionSet format
    */
-  convertPrathamToQuestionSetFormat(prathamData: any[]): ExternalQuestionSetData[] {
-    return prathamData
+  convertSearchToQuestionSetFormat(searchData: any[]): ExternalQuestionSetData[] {
+    return searchData
       .filter((item) => item && item.identifier)
       .map((item) => ({
         identifier: item.identifier,
@@ -414,17 +415,17 @@ export class ExternalApiService {
   }
 
   /**
-   * Convert Pratham API data to Content format
+   * Convert content search API data to Content format
    */
-  convertPrathamToContentFormat(prathamData: any[]): ExternalContentData[] {
-    return prathamData
+  convertSearchToContentFormat(searchData: any[]): ExternalContentData[] {
+    return searchData
       .filter((item) => item && item.identifier)
       .map((item) => ({
         identifier: item.identifier,
         name: item.name || null,
         author: item.author || null,
         primaryCategory: item.primaryCategory || null,
-        channel: item.channel || 'pratham',
+        channel: item.channel || null,
         status: item.status ? item.status.toLowerCase() : 'live',
         mimeType: item.mimeType || null,
         contentLanguage: item.contentLanguage ? JSON.stringify(item.contentLanguage) : null,
@@ -533,9 +534,13 @@ export class ExternalApiService {
    * Test API connectivity
    */
   async testConnection(): Promise<boolean> {
+    if (!this.isSearchConfigured()) {
+      this.logger.warn('MIDDLEWARE_SERVICE_BASE_URL is not set: content metadata sync is disabled');
+      return false;
+    }
     try {
       // Test with a minimal course request
-      const testRequest: PrathamApiRequest = {
+      const testRequest: SearchApiRequest = {
         request: {
           filters: {
             status: ['Live'],
@@ -582,6 +587,10 @@ export class ExternalApiService {
   // Fetch course hierarchy by identifier (no token required)
   async getCourseHierarchy(doId: string): Promise<any | null> {
     const base = this.config.externalApi.contentBaseUrl;
+    if (!base) {
+      this.logger.warn('CONTENT_BASE_URL is not set: skipping course hierarchy', { doId });
+      return null;
+    }
     const url = `${base}/content/v3/hierarchy/${doId}?mode=edit`;
     try {
       const res = await this.requestWithRetry(() => this.axiosInstance.get(url));
@@ -595,6 +604,10 @@ export class ExternalApiService {
   // Fetch question set hierarchy by identifier (no token required)
   async getQuestionSetHierarchy(doId: string): Promise<any | null> {
     const base = this.config.externalApi.assessmentBaseUrl;
+    if (!base) {
+      this.logger.warn('ASSESSMENT_BASE_URL is not set: skipping question set hierarchy', { doId });
+      return null;
+    }
     const url = `${base}/questionset/v5/hierarchy/${doId}?mode=edit`;
     try {
       const res = await this.requestWithRetry(() => this.axiosInstance.get(url));
@@ -605,47 +618,35 @@ export class ExternalApiService {
     }
   }
 
-  // Map course hierarchy to level arrays based on channel
-  mapCourseLevelsByChannel(content: any): { level1: string[] | null; level2: string[] | null; level3: string[] | null; level4: string[] | null } {
-    const channel: string = content?.channel;
-    const pickArray = (key?: string | null): string[] | null => {
-      if (!key) return null;
-      const v = content?.[key];
-      if (v == null) return null;
-      if (Array.isArray(v)) return v.map((x: any) => String(x));
-      return [String(v)];
-    };
-    if (channel === 'pos-channel') {
-      return { level1: pickArray('se_domains'), level2: pickArray('se_subDomains'), level3: pickArray('se_subjects'), level4: null };
-    }
-    if (channel === 'pragyanpath-channel') {
-      return { level1: pickArray('se_domains'), level2: pickArray('se_subjects'), level3: null, level4: null };
-    }
-    if (channel === 'scp-channel') {
-      return { level1: pickArray('se_gradeLevels'), level2: pickArray('se_boards'), level3: pickArray('se_mediums'), level4: pickArray('se_subjects') };
-    }
-    return { level1: null, level2: null, level3: null, level4: null };
+  /** True when the content search (gateway) URL is set. */
+  isSearchConfigured(): boolean {
+    return !!this.config.externalApi.baseUrl;
   }
 
-  // Map question set hierarchy to level arrays based on framework
-  mapQuestionSetLevelsByFramework(qs: any): { level1: string[] | null; level2: string[] | null; level3: string[] | null; level4: string[] | null } {
-    const framework: string = qs?.framework;
+  // Pick up to 4 fields from a hierarchy object into level1-level4, using the
+  // configured field list (CONTENT_LEVEL_MAPPING). Unknown keys give empty levels.
+  private mapLevels(
+    source: any,
+    fields: Array<string | null> | undefined,
+  ): { level1: string[] | null; level2: string[] | null; level3: string[] | null; level4: string[] | null } {
     const pickArray = (key?: string | null): string[] | null => {
       if (!key) return null;
-      const v = qs?.[key];
+      const v = source?.[key];
       if (v == null) return null;
       if (Array.isArray(v)) return v.map((x: any) => String(x));
       return [String(v)];
     };
-    if (framework === 'pos-framework') {
-      return { level1: pickArray('domain'), level2: pickArray('subDomain'), level3: pickArray('subject'), level4: null };
-    }
-    if (framework === 'pragyanpath-framework') {
-      return { level1: pickArray('domain'), level2: pickArray('subject'), level3: null, level4: null };
-    }
-    if (framework === 'scp-framework') {
-      return { level1: pickArray('gradeLevel'), level2: pickArray('board'), level3: pickArray('medium'), level4: pickArray('subject') };
-    }
-    return { level1: null, level2: null, level3: null, level4: null };
+    const f = fields || [];
+    return { level1: pickArray(f[0]), level2: pickArray(f[1]), level3: pickArray(f[2]), level4: pickArray(f[3]) };
+  }
+
+  // Map course hierarchy to level arrays based on its channel
+  mapCourseLevelsByChannel(content: any) {
+    return this.mapLevels(content, this.config.levelMapping?.channels?.[content?.channel]);
+  }
+
+  // Map question set hierarchy to level arrays based on its framework
+  mapQuestionSetLevelsByFramework(qs: any) {
+    return this.mapLevels(qs, this.config.levelMapping?.frameworks?.[qs?.framework]);
   }
 }

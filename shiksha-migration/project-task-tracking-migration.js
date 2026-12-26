@@ -247,7 +247,7 @@ async function migrateProjectTaskTracking() {
 
   try {
     // Connect to MongoDB
-    console.log(`[TRACKING MIGRATION] Connecting to MongoDB: ${mongoUrl}`);
+    console.log(`[TRACKING MIGRATION] Connecting to MongoDB: ${String(mongoUrl).replace(/\/\/[^@/]*@/, "//***@")}`);
     mongoClient = new MongoClient(mongoUrl);
     await mongoClient.connect();
     console.log('[TRACKING MIGRATION] Connected to MongoDB');

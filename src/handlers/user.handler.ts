@@ -81,33 +81,8 @@ export class UserHandler {
   async handleUserDelete(data: { userId: string }) {
     try {
       validateString(data.userId, 'userId');
-      return this.dbService.deleteUserProfileData(data);
-    } catch (error) {
-      if (error instanceof ValidationError) {
-        throw new Error(`Validation failed: ${error.message}`);
-      }
-      throw error;
-    }
-  }
-
-  async handleCohortUpsert(data: any) {
-    try {
-      validateString(data.cohortId, 'cohortId');
-      const transformedCohortData =
-        await this.transformService.transformCohortData(data);
-      return this.dbService.saveCohortData(transformedCohortData);
-    } catch (error) {
-      if (error instanceof ValidationError) {
-        throw new Error(`Validation failed: ${error.message}`);
-      }
-      throw error;
-    }
-  }
-
-  async handleCohortDelete(data: { cohortId: string }) {
-    try {
-      validateString(data.cohortId, 'cohortId');
-      return this.dbService.deleteCohortData(data);
+      // Delete by ID only; the event also carries fields like deletedAt
+      return this.dbService.deleteUserById(data.userId);
     } catch (error) {
       if (error instanceof ValidationError) {
         throw new Error(`Validation failed: ${error.message}`);

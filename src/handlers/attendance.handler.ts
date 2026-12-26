@@ -46,18 +46,23 @@ export class AttendanceHandler {
     }
   }
 
-  async handleAttendanceDelete(data: {
-    userId: string;
-    tenantId: string;
-  }): Promise<any> {
+  /**
+   * Clears one day of attendance. Needs userId, tenantId, attendanceDate and
+   * (for cohort/event attendance) contextId; otherwise the event is skipped,
+   * so a delete can never wipe a user's whole attendance.
+   */
+  async handleAttendanceDelete(data: any): Promise<any> {
+    if (!data?.userId || !data?.tenantId || !data?.attendanceDate) {
+      console.warn(
+        'ATTENDANCE_DELETED without userId, tenantId and attendanceDate; skipped',
+      );
+      return;
+    }
     try {
-      validateString(data.userId, 'userId');
-      validateString(data.tenantId, 'tenantId');
-      return await this.dbService.deleteAttendanceTrackerData(data);
+      const { attendanceData, dayColumn } =
+        await this.transformService.transformAttendanceData(data);
+      return await this.dbService.clearAttendanceDay(attendanceData, dayColumn);
     } catch (error) {
-      if (error instanceof ValidationError) {
-        throw new Error(`Validation failed: ${error.message}`);
-      }
       console.error('Error handling attendance delete:', error);
       throw error;
     }

@@ -1,5 +1,5 @@
-// Pratham Digital API request types
-export interface PrathamApiRequest {
+// content search API request types
+export interface SearchApiRequest {
   request: {
     filters: {
       status: string[];
@@ -12,8 +12,8 @@ export interface PrathamApiRequest {
   };
 }
 
-// Pratham Digital API response types
-export interface PrathamApiResponse {
+// content search API response types
+export interface SearchApiResponse {
   id: string;
   ver: string;
   ts: string;
@@ -26,13 +26,13 @@ export interface PrathamApiResponse {
   };
   responseCode: string;
   result: {
-    content?: PrathamContentData[];
-    QuestionSet?: PrathamContentData[];
+    content?: SearchContentData[];
+    QuestionSet?: SearchContentData[];
     count: number;
   };
 }
 
-export interface PrathamContentData {
+export interface SearchContentData {
   identifier: string;
   name: string;
   appIcon?: string;

@@ -56,12 +56,13 @@ export class TransformService {
 
       // Extract custom field values from the new Kafka message structure
       const extractCustomField = (label: string) => {
+        // Field not sent at all -> undefined, so the stored column is left unchanged
         if (!data.customFields || !Array.isArray(data.customFields)) {
-          return null;
+          return undefined;
         }
         const field = data?.customFields.find((f: any) => f?.label === label);
+        if (!field) return undefined;
         if (
-          !field ||
           !field.selectedValues ||
           !Array.isArray(field.selectedValues) ||
           field.selectedValues.length === 0
@@ -85,46 +86,15 @@ export class TransformService {
         return null;
       };
 
-      // Helper function to extract custom field by fieldId
-      const extractCustomFieldById = (fieldId: string) => {
-        if (!data.customFields || !Array.isArray(data.customFields)) {
-          return null;
-        }
-        const field = data?.customFields.find((f: any) => f?.fieldId === fieldId);
-
-        if (
-          !field ||
-          !field.selectedValues ||
-          !Array.isArray(field.selectedValues) ||
-          field.selectedValues.length === 0
-        ) {
-          return null;
-        }
-
-        const selectedValue = field.selectedValues[0];
-
-        // Handle different types of selectedValues
-        if (typeof selectedValue === 'string') {
-          return selectedValue;
-        } else if (
-          typeof selectedValue === 'object' &&
-          selectedValue !== null
-        ) {
-          // Return the 'value' property if it exists, otherwise 'id'
-          return selectedValue.value || selectedValue.id || null;
-        }
-
-        return null;
-      };
 
       // Helper to extract ALL selected values from a custom field by label (comma-separated ids)
-      const extractAllCustomFieldValues = (label: string): string | null => {
+      const extractAllCustomFieldValues = (label: string): string | null | undefined => {
         if (!data.customFields || !Array.isArray(data.customFields)) {
-          return null;
+          return undefined;
         }
         const field = data.customFields.find((f: any) => f?.label === label);
+        if (!field) return undefined;
         if (
-          !field ||
           !field.selectedValues ||
           !Array.isArray(field.selectedValues) ||
           field.selectedValues.length === 0
@@ -142,14 +112,15 @@ export class TransformService {
       };
 
       // Helper function to convert yes/no to boolean
-      const convertToBoolean = (value: string | null) => {
+      const convertToBoolean = (value: string | null | undefined) => {
+        if (value === undefined) return undefined;
         if (value === null) return null;
         return value.toLowerCase() === 'yes';
       };
 
       // Convert status string (active/inactive) to boolean
       const convertStatusToBoolean = (status: string | null | undefined) => {
-        if (!status) return null;
+        if (!status) return undefined;
         return status.toLowerCase() === 'active';
       };
 
@@ -196,7 +167,6 @@ export class TransformService {
           'REASON_FOR_DROP_OUT_FROM_SCHOOL',
         ),
         userWorkDomain: extractCustomField('WHAT_IS_YOUR_PRIMARY_WORK'),
-        preferredModeOfLearning: extractCustomFieldById('7b43db0a-f4c3-4c77-919f-622509ca7add'),
 
         // Additional fields from new structure
         centerId: extractCustomField('CENTER'),
@@ -208,10 +178,6 @@ export class TransformService {
           extractCustomField('DOES_THIS_PHONE_BELONG_TO_YOU'),
         ),
 
-        // ERP and Manager fields (extracted by fieldId)
-        erpUserId: extractCustomFieldById('93de5cc5-9437-4ca7-95f3-3b2f31b24093'),
-        isManager: extractCustomFieldById('8e8ab9b7-8ce0-4e6e-bf7e-0477a80734c8'),
-        empManager: extractCustomFieldById('27589b6d-6ece-457a-8d50-d15a3db02bf6'),
         // JobFamily, PSU, GroupMembership mapped to proper columns
         jobFamily: extractCustomField('JOB_FAMILY'),
         psu: extractCustomField('PSU'),
@@ -258,13 +224,14 @@ export class TransformService {
     try {
       // Extract custom field values from the new Kafka message structure
       const extractCustomField = (label: string) => {
+        // Field not sent at all -> undefined, so the stored column is left unchanged
         if (!data.customFields || !Array.isArray(data.customFields)) {
-          return null;
+          return undefined;
         }
 
         const field = data?.customFields.find((f: any) => f?.label === label);
+        if (!field) return undefined;
         if (
-          !field ||
           !field.selectedValues ||
           !Array.isArray(field.selectedValues) ||
           field.selectedValues.length === 0
@@ -288,81 +255,6 @@ export class TransformService {
         return null;
       };
 
-      // Extract custom field by fieldId
-      const extractCustomFieldById = (fieldId: string) => {
-        if (!data.customFields || !Array.isArray(data.customFields)) {
-          return null;
-        }
-
-        const field = data.customFields.find((f: any) => f.fieldId === fieldId);
-        if (
-          !field ||
-          !field.selectedValues ||
-          !Array.isArray(field.selectedValues) ||
-          field.selectedValues.length === 0
-        ) {
-          return null;
-        }
-
-        const selectedValue = field.selectedValues[0];
-
-        // Return the value property for the type determination
-        if (typeof selectedValue === 'object' && selectedValue !== null) {
-          return selectedValue.value || selectedValue.id || null;
-        } else if (typeof selectedValue === 'string') {
-          return selectedValue;
-        }
-
-        return null;
-      };
-
-      // Determine the correct type based on event type and conditions
-      let correctedType = data.type;
-
-      if (data.type === 'COHORT') {
-        // For COHORT_CREATED events, find the TYPE_OF_CENTER field
-        const typeOfCenter = extractCustomFieldById(
-          '000a7469-2721-4c7b-8180-52812a0f6fe7',
-        );
-
-        if (typeOfCenter === 'remote') {
-          correctedType = 'RemoteCenter';
-        } else if (typeOfCenter === 'regular') {
-          correctedType = 'RegularCenter';
-        } else {
-          // Keep original type if no matching custom field found
-          console.warn(
-            `Unknown type of center: ${typeOfCenter}, keeping original type: ${data.type}`,
-          );
-        }
-      } else if (data.type === 'BATCH' && data.parentId) {
-        // For COHORT_UPDATED events with BATCH type, check parent cohort
-        try {
-          const parentCohort = await this.dbService.findCohort(data.parentId);
-
-          if (parentCohort) {
-            if (parentCohort.type === 'RemoteCenter') {
-              correctedType = 'RemoteBatch';
-            } else if (parentCohort.type === 'RegularCenter') {
-              correctedType = 'RegularBatch';
-            } else {
-              console.warn(
-                `Parent cohort has unknown type: ${parentCohort.type}, keeping original type: ${data.type}`,
-              );
-            }
-          } else {
-            console.warn(
-              `Parent cohort with ID ${data.parentId} not found, keeping original type: ${data.type}`,
-            );
-          }
-        } catch (error) {
-          console.error(
-            `Error fetching parent cohort ${data.parentId}:`,
-            error,
-          );
-          // Keep original type if error occurs
-        }
-      }
 
       const transformedData: Partial<Cohort> = {
         cohortId: data.cohortId,
@@ -370,7 +262,7 @@ export class TransformService {
         cohortName: data.name,
         createdOn: data.createdAt ? new Date(data.createdAt) : undefined,
         parentId: data.parentId,
-        type: correctedType,
+        type: data.type,
         status: data.status,
 
         // Location fields from custom fields
@@ -390,9 +282,6 @@ export class TransformService {
         coIndustry: extractCustomField('INDUSTRY'),
       };
 
-      console.log(
-        `[TransformService] Cohort ${data.cohortId}: Original type "${data.type}" -> Corrected type "${correctedType}"`,
-      );
 
       return transformedData;
     } catch (error) {
@@ -473,7 +362,8 @@ export class TransformService {
       const transformedData: Partial<AssessmentTracker> = {
         assessTrackingId: data.assessmentTrackingId,
         assessmentId: data.contentId || data.courseId,
-        courseId: data.courseId,
+        // Standalone assessments have no course; CourseID is nullable (see migrations)
+        courseId: data.courseId ?? null,
         assessmentName: data.assessmentName,
         userId: data.userId,
         tenantId: data.tenantId,
@@ -1061,9 +951,10 @@ export class TransformService {
       const parseDate = (dateValue: any): Date | null => {
         if (!dateValue) return null;
         try {
-          // Check if it's a DD-MM-YYYY format string
-          if (typeof dateValue === 'string' && dateValue.includes('-')) {
-            const parts = dateValue.split('-');
+          // DD-MM-YYYY only (e.g. "05-01-2025"). ISO dates such as "2025-01-05" or
+          // "2025-01-05T10:00:00Z" fall through to standard parsing below.
+          if (typeof dateValue === 'string' && /^\d{1,2}-\d{1,2}-\d{4}$/.test(dateValue.trim())) {
+            const parts = dateValue.trim().split('-');
             if (parts.length === 3) {
               const day = parseInt(parts[0], 10);
               const month = parseInt(parts[1], 10);

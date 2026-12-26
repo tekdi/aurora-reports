@@ -9,11 +9,10 @@ import { Content } from '../entities/content.entity';
 import { ExternalApiService } from './external-api.service';
 import { TransformService } from '../constants/transformation/transform-service';
 import { DatabaseService } from './database.service';
-import { CronJobStatus, ExternalApiResponse, PrathamContentData } from '../types/cron.types';
+import { CronJobStatus, ExternalApiResponse, SearchContentData } from '../types/cron.types';
 import { StructuredLogger } from '../utils/logger';
 import * as fs from 'fs';
 import * as path from 'path';
-import { console } from 'inspector';
 
 @Injectable()
 export class CronJobService implements OnModuleInit, OnModuleDestroy {
@@ -103,7 +102,7 @@ export class CronJobService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Process course data from Pratham Digital API
+   * Process course data from content search API
    * Processes Live (created), Retired (updated), and Unlisted (updated) courses
    */
   private async processCourseData(): Promise<{
@@ -293,7 +292,7 @@ export class CronJobService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Process question set data from Pratham Digital API (for future use)
+   * Process question set data from content search API (for future use)
    * Processes Live (created), Retired (updated), and Unlisted (updated) question sets
    */
   private async processQuestionSetData() {
@@ -373,7 +372,7 @@ export class CronJobService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Process content data from Pratham Digital API
+   * Process content data from content search API
    * Processes Live (created), Retired (updated), and Unlisted (updated) content items
    */
   private async processContentData(): Promise<{

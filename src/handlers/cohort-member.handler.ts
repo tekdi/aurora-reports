@@ -182,4 +182,18 @@ export class CohortMemberHandler {
       throw error;
     }
   }
+
+  /** COHORT_MEMBER_DELETED: removes the membership row by its ID. */
+  async handleCohortMemberDelete(data: any) {
+    const cohortMembershipId: string | undefined = data?.cohortMembershipId;
+    if (!cohortMembershipId) {
+      this.logger.warn('COHORT_MEMBER_DELETED without cohortMembershipId; skipped');
+      return;
+    }
+    const result = await this.dbService.deleteCohortMemberById(cohortMembershipId);
+    this.logger.log(
+      `Cohort member deleted: cohortMembershipId=${cohortMembershipId}, rows=${result?.affected ?? 0}`,
+    );
+    return result;
+  }
 }

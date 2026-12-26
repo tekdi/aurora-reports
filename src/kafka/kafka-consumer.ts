@@ -251,6 +251,9 @@ export class KafkaConsumerService implements OnModuleInit, OnModuleDestroy {
       case 'COHORT_MEMBER_UPDATED':
         return this.cohortMemberHandler.handleCohortMemberUpsert(data);
 
+      case 'COHORT_MEMBER_DELETED':
+        return this.cohortMemberHandler.handleCohortMemberDelete(data);
+
       case 'COHORT_ACADEMIC_YEAR_CREATED':
         return this.cohortAcademicYearHandler.handleCohortAcademicYearCreated(data);
       default:
@@ -337,9 +340,25 @@ export class KafkaConsumerService implements OnModuleInit, OnModuleDestroy {
    * Handle direct messages (without eventType/data wrapper)
    * Infer event type based on topic and message structure
    */
+  /**
+   * Sunbird topics carry an environment prefix (dev., qa., prod. ...).
+   * Strip it so the same code works in every environment; other topics are returned unchanged.
+   */
+  private normalizeSunbirdTopic(topic: string): string {
+    const sunbirdTopics = [
+      'knowlg.content.postpublish.request',
+      'assessment.publish.request',
+      'knowlg.learning.graph.events',
+    ];
+    const match = sunbirdTopics.find(
+      (name) => topic === name || topic.endsWith('.' + name),
+    );
+    return match || topic;
+  }
+
   private async processDirectMessage(topic: string, message: any) {
     try {
-      switch (topic) {
+      switch (this.normalizeSunbirdTopic(topic)) {
         case 'project-sync-topic':
           // Infer event type based on message fields
           const eventType = this.inferProjectSyncEventType(message);
@@ -351,21 +370,21 @@ export class KafkaConsumerService implements OnModuleInit, OnModuleDestroy {
           await this.handleProjectEvent('PROJECT_TASK_UPDATED', message);
           break;
 
-        case 'dev.knowlg.content.postpublish.request':
+        case 'knowlg.content.postpublish.request':
           this.logger.log(
             `[content-postpublish] Received message | identifier: ${message?.edata?.identifier} | contentType: ${message?.edata?.contentType} | status: ${message?.edata?.status}`,
           );
           await this.contentMetadataHandler.handlePostPublishEvent(message.edata);
           break;
 
-        case 'dev.assessment.publish.request':
+        case 'assessment.publish.request':
           this.logger.log(
             `[assessment-publish] Received message | identifier: ${message?.edata?.metadata?.identifier || message?.edata?.identifier} | objectType: ${message?.edata?.metadata?.objectType}`,
           );
           await this.contentMetadataHandler.handleAssessmentPublishEvent(message.edata);
           break;
 
-        case 'dev.knowlg.learning.graph.events':
+        case 'knowlg.learning.graph.events':
           const statusChange = message?.transactionData?.properties?.status;
           if (statusChange) {
             const ov = statusChange.ov;

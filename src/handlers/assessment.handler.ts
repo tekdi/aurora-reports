@@ -23,7 +23,9 @@ export class AssessmentHandler {
       validateString(data.userId, 'userId');
       validateString(data.tenantId, 'tenantId');
 
-      const identifier = data?.courseId || data?.contentId; // Adjust key if it's nested elsewhere
+      // Look up the assessment itself (contentId); fall back to the course only when
+      // there is no contentId. This matches the stored AssessmentID.
+      const identifier = data?.contentId || data?.courseId;
       if (!identifier) {
         throw new Error('Identifier is required for API call');
       }
@@ -115,7 +117,7 @@ export class AssessmentHandler {
   async handleAssessmentDelete(data: { assessmentTrackingId: string }) {
     try {
       validateString(data.assessmentTrackingId, 'assessmentTrackingId');
-      return this.dbService.deleteAssessmentTrackerData(data);
+      return this.dbService.deleteAssessmentTrackerById(data.assessmentTrackingId);
     } catch (error) {
       if (error instanceof ValidationError) {
         throw new Error(`Validation failed: ${error.message}`);

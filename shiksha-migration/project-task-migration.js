@@ -306,7 +306,7 @@ async function migrateProjectTasks() {
 
   try {
     // Connect to MongoDB
-    console.log(`[TASK MIGRATION] Connecting to MongoDB: ${mongoUrl}`);
+    console.log(`[TASK MIGRATION] Connecting to MongoDB: ${String(mongoUrl).replace(/\/\/[^@/]*@/, "//***@")}`);
     mongoClient = new MongoClient(mongoUrl);
     await mongoClient.connect();
     console.log('[TASK MIGRATION] Connected to MongoDB');

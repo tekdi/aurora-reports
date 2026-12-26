@@ -167,7 +167,7 @@ export class ContentMetadataHandler {
     const primaryCategory = rawData.primaryCategory || rawData.contentType || '';
     if (primaryCategory === 'Course') {
       this.logger.log(`Routing ${identifier} to Course handler (primaryCategory: ${primaryCategory})`);
-      const [converted] = this.externalApiService.convertPrathamToLegacyFormat([rawData]);
+      const [converted] = this.externalApiService.convertSearchToCourseFormat([rawData]);
       if (!converted) return;
       const transformedCourse = await this.transformService.transformExternalCourseData(converted);
       const hierarchy = await this.externalApiService.getCourseHierarchy(identifier);
@@ -188,7 +188,7 @@ export class ContentMetadataHandler {
       this.logger.log(`Successfully upserted course: ${identifier}`);
     } else {
       this.logger.log(`Routing ${identifier} to Content handler (primaryCategory: ${primaryCategory})`);
-      const [converted] = this.externalApiService.convertPrathamToContentFormat([rawData]);
+      const [converted] = this.externalApiService.convertSearchToContentFormat([rawData]);
       if (!converted) return;
       const transformedContent = await this.transformService.transformContentData(converted);
       if (newStatus) {
@@ -209,7 +209,7 @@ export class ContentMetadataHandler {
       return;
     }
 
-    const [converted] = this.externalApiService.convertPrathamToLegacyFormat([rawData]);
+    const [converted] = this.externalApiService.convertSearchToCourseFormat([rawData]);
     if (!converted) return;
 
     const transformedCourse = await this.transformService.transformExternalCourseData(converted);
@@ -252,7 +252,7 @@ export class ContentMetadataHandler {
       return;
     }
 
-    const [converted] = this.externalApiService.convertPrathamToQuestionSetFormat([rawData]);
+    const [converted] = this.externalApiService.convertSearchToQuestionSetFormat([rawData]);
     if (!converted) return;
 
     const transformedQS = await this.transformService.transformQuestionSetData(converted);
@@ -289,7 +289,7 @@ export class ContentMetadataHandler {
       return;
     }
 
-    const [converted] = this.externalApiService.convertPrathamToContentFormat([rawData]);
+    const [converted] = this.externalApiService.convertSearchToContentFormat([rawData]);
     if (!converted) return;
 
     const transformedContent = await this.transformService.transformContentData(converted);

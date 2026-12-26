@@ -1,23 +1,24 @@
 {
-  "name": "migration-script",
+  "name": "aurora-reports-migration-scripts",
   "version": "1.0.0",
-  "description": "",
+  "description": "One-time backfill scripts that copy existing data from the source services into the reports database",
   "main": "index.js",
   "scripts": {
-    "start:assessment": "node assessment-migration.js",
-    "start:course": "node course-migration.js",
-    "start:events": "node events-migration.js",
-    "start:user": "node user-migration.js",
-    "start:survey": "node survey-migration.js",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "attendance": "node attendance-tracker-migration.js",
+    "cohort-members": "node cohort-members-migration.js",
+    "registration": "node registration-tracker-migration.js",
+    "events": "node events-migration.js",
+    "survey-list": "node migrate-survey-list.js",
+    "survey-tracker": "node migrate-survey-tracker.js",
+    "project": "node project-migration.js",
+    "project-task": "node project-task-migration.js",
+    "project-task-tracking": "node project-task-tracking-migration.js"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "axios": "^1.7.2",
     "dotenv": "^16.4.5",
-    "exceljs": "^4.4.0",
     "mongodb": "^7.0.0",
     "pg": "^8.16.3",
     "uuid": "^11.1.0"

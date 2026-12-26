@@ -8,8 +8,8 @@ export class AssessmentTracker {
   @Column({ name: 'AssessmentID', type: 'text', nullable: false })
   assessmentId: string;
 
-  @Column({ name: 'CourseID', type: 'text', nullable: false })
-  courseId: string;
+  @Column({ name: 'CourseID', type: 'text', nullable: true })
+  courseId?: string | null;
 
   @Column({ name: 'AssessmentName', type: 'text', nullable: true })
   assessmentName: string;

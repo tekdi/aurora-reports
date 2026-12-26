@@ -21,23 +21,16 @@ export class CohortHandler {
 
   async handleCohortDelete(data: any) {
     try {
-      return this.dbService.deleteCohortData(data);
+      // Delete by ID only; the event also carries fields like deletedAt
+      if (!data?.cohortId) {
+        console.warn('COHORT_DELETED without cohortId; skipped');
+        return;
+      }
+      return this.dbService.deleteCohortById(data.cohortId);
     } catch (error) {
       console.error('Error handling cohort delete:', error);
       throw error;
     }
   }
 
-  async handleCohortUpdate(data: any) {
-    try {
-      const transformedData = await this.transformService.transformCohortData(data);
-      // For update, we need to use the cohortId as the identifier
-      const { cohortId, ...updateData } = transformedData;
-      // Use the existing saveCohortData method as it handles upserts
-      return this.dbService.saveCohortData(transformedData);
-    } catch (error) {
-      console.error('Error handling cohort update:', error);
-      throw error;
-    }
-  }
 } 

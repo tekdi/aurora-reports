@@ -192,7 +192,7 @@ async function migrateProjects() {
     const mongoUrl = process.env.MONGO_URL || 'mongodb://localhost:27017';
     const mongoDbName = process.env.MONGO_DB_NAME || 'your_database';
     
-    console.log(`[PROJECT MIGRATION] Connecting to MongoDB: ${mongoUrl}`);
+    console.log(`[PROJECT MIGRATION] Connecting to MongoDB: ${String(mongoUrl).replace(/\/\/[^@/]*@/, "//***@")}`);
     mongoClient = new MongoClient(mongoUrl);
     await mongoClient.connect();
     console.log('[PROJECT MIGRATION] Connected to MongoDB');

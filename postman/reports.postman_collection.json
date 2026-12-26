@@ -1,0 +1,105 @@
+{
+  "info": {
+    "name": "Aurora Reports Service",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "HTTP endpoints of the reports service (port 4000). The service itself is driven by Kafka events; these endpoints only cover health and the daily content sync. They have no authentication, so keep them internal."
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:4000"
+    }
+  ],
+  "item": [
+    {
+      "name": "Health check",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/cron/health",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "cron",
+            "health"
+          ]
+        },
+        "description": "Returns healthy when the gateway (MIDDLEWARE_SERVICE_BASE_URL) can be reached. Unhealthy if it is not set or not reachable."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "pm.test('has status', () => pm.expect(pm.response.json().status).to.be.oneOf(['healthy','unhealthy']));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Content sync status",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/cron/status",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "cron",
+            "status"
+          ]
+        },
+        "description": "Run counts and last result of the daily course, question set and content sync."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "pm.test('has counters', () => pm.expect(pm.response.json()).to.have.property('totalExecutions'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Run content sync now",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/cron/trigger",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "cron",
+            "trigger"
+          ]
+        },
+        "description": "Runs the daily content sync immediately. Writes to the Course, QuestionSet and Content tables."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 or 201', () => pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "pm.test('message', () => pm.expect(pm.response.json().message).to.include('triggered'));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

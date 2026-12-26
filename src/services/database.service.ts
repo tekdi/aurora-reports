@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { IsNull, Repository } from 'typeorm';
 import { User } from '../entities/user.entity';
 
 import { DailyAttendanceReport } from 'src/entities/daily-attendance-report.entity';
@@ -130,12 +130,19 @@ export class DatabaseService {
     return String(value);
   }
 
+  /** DB column names for the properties that are set (undefined ones are left unchanged). */
+  private definedColumns(data: Record<string, any>, map: Record<string, string>): string[] {
+    return Object.entries(map)
+      .filter(([prop]) => data[prop] !== undefined)
+      .map(([, column]) => column);
+  }
+
   async saveUserProfileData(data: any) {
     return this.userRepo.save(data);
   }
 
-  async deleteUserProfileData(data: any) {
-    return this.userRepo.delete(data);
+  async deleteUserById(userId: string) {
+    return this.userRepo.delete({ userId });
   }
 
 
@@ -180,8 +187,8 @@ export class DatabaseService {
     return this.cohortMemberRepo.save(data);
   }
 
-  async deleteCohortMemberData(data: any) {
-    return this.cohortMemberRepo.delete(data);
+  async deleteCohortMemberById(cohortMembershipId: string) {
+    return this.cohortMemberRepo.delete({ CohortMemberID: cohortMembershipId });
   }
 
   async findCohortMember(userId: string, cohortId: string) {
@@ -390,8 +397,8 @@ export class DatabaseService {
     return this.cohortNewRepo.save(data);
   }
 
-  async deleteCohortData(data: any) {
-    return this.cohortNewRepo.delete(data);
+  async deleteCohortById(cohortId: string) {
+    return this.cohortNewRepo.delete({ cohortId });
   }
 
   async findCohort(cohortId: string) {
@@ -409,50 +416,52 @@ export class DatabaseService {
     dayColumn: string,
     attendanceValue: string,
   ) {
-    try {
-      // Use database-level upsert with ON CONFLICT to avoid race conditions
-      const baseRecord = {
-        ...attendanceData,
-        [dayColumn]: attendanceValue,
-      };
+    // dayColumn is the entity property (day01..day31); the database column is "01".."31"
+    const match = /^day(0[1-9]|[12][0-9]|3[01])$/.exec(dayColumn);
+    if (!match) {
+      throw new Error(`Invalid attendance day column: ${dayColumn}`);
+    }
+    const dbDayColumn = match[1];
+    const baseRecord = {
+      ...attendanceData,
+      [dayColumn]: attendanceValue,
+    };
 
-      // Try to insert first, if conflict occurs, update
-      const result = await this.attendanceTrackerRepo
+    try {
+      // One row per tenant + user + year + month + context ID.
+      // Needs the unique key "UQ_AttendanceTracker_month" (NULLS NOT DISTINCT) from the migrations.
+      return await this.attendanceTrackerRepo
         .createQueryBuilder()
         .insert()
         .into(AttendanceTracker)
         .values(baseRecord)
         .orUpdate(
-          [dayColumn],
-          ['tenantId', 'userId', 'year', 'month', 'contextId'],
+          [dbDayColumn],
+          ['TenantID', 'UserID', 'Year', 'Month', 'ContextID'],
         )
         .execute();
-
-      return result;
     } catch (error) {
-      // Fallback to the original method if the database doesn't support UPSERT
+      this.logger.warn(
+        `Attendance upsert fell back to find-then-save: ${error.message}`,
+      );
+      // Fallback for databases without the unique key. A missing contextId must
+      // match only rows without a context, never another cohort's row.
       const existingRecord = await this.attendanceTrackerRepo.findOne({
         where: {
           tenantId: attendanceData.tenantId,
           userId: attendanceData.userId,
           year: attendanceData.year,
           month: attendanceData.month,
-          ...(attendanceData.contextId && {
-            contextId: attendanceData.contextId,
-          }),
+          contextId: attendanceData.contextId ?? IsNull(),
         },
       });
 
       if (existingRecord) {
-        const updateData = { [dayColumn]: attendanceValue };
-        return this.attendanceTrackerRepo.update(
-          existingRecord.atndId,
-          updateData,
-        );
-      } else {
-        const newRecord = { ...attendanceData, [dayColumn]: attendanceValue };
-        return this.attendanceTrackerRepo.save(newRecord);
+        return this.attendanceTrackerRepo.update(existingRecord.atndId, {
+          [dayColumn]: attendanceValue,
+        });
       }
+      return this.attendanceTrackerRepo.save(baseRecord);
     }
   }
 
@@ -483,16 +492,35 @@ export class DatabaseService {
     return this.attendanceTrackerRepo.save(data);
   }
 
-  async deleteAttendanceTrackerData(data: any) {
-    return this.attendanceTrackerRepo.delete(data);
+  /**
+   * Clears one day of attendance in the month row (tenant + user + context + month).
+   * Never deletes whole rows.
+   */
+  async clearAttendanceDay(
+    attendanceData: Partial<AttendanceTracker>,
+    dayColumn: string,
+  ) {
+    if (!/^day(0[1-9]|[12][0-9]|3[01])$/.test(dayColumn)) {
+      throw new Error(`Invalid attendance day column: ${dayColumn}`);
+    }
+    return this.attendanceTrackerRepo.update(
+      {
+        tenantId: attendanceData.tenantId,
+        userId: attendanceData.userId,
+        year: attendanceData.year,
+        month: attendanceData.month,
+        contextId: attendanceData.contextId ?? IsNull(),
+      },
+      { [dayColumn]: null },
+    );
   }
 
   async saveAssessmentTrackerData(data: any) {
     return this.assessmentTrackerRepo.save(data);
   }
 
-  async deleteAssessmentTrackerData(data: any) {
-    return this.assessmentTrackerRepo.delete(data);
+  async deleteAssessmentTrackerById(assessTrackingId: string) {
+    return this.assessmentTrackerRepo.delete({ assessTrackingId });
   }
 
   async findAssessmentTracker(assessTrackingId: string) {
@@ -502,41 +530,37 @@ export class DatabaseService {
   }
 
   async upsertAssessmentTracker(assessmentData: Partial<AssessmentTracker>) {
+    const overwrite = this.definedColumns(assessmentData, {
+      totalMaxScore: 'TotalMaxScore',
+      totalScore: 'TotalScore',
+      timeSpent: 'TimeSpent',
+      assessmentSummary: 'AssessmentSummary',
+      assessmentType: 'AssessmentType',
+      assessmentName: 'AssessmentName',
+      evaluatedBy: 'evaluatedBy',
+    });
     try {
-      // Use database-level upsert with ON CONFLICT to avoid race conditions
-      const result = await this.assessmentTrackerRepo
+      return await this.assessmentTrackerRepo
         .createQueryBuilder()
         .insert()
         .into(AssessmentTracker)
         .values(assessmentData)
-        .orUpdate(
-          [
-            'totalMaxScore',
-            'totalScore',
-            'timeSpent',
-            'assessmentSummary',
-            'assessmentType',
-            'evaluatedBy',
-          ],
-          ['assessTrackingId'],
-        )
+        .orUpdate(overwrite, ['AssesTrackingID'])
         .execute();
-
-      return result;
     } catch (error) {
-      // Fallback to the original method if the database doesn't support UPSERT
+      this.logger.warn(
+        `Assessment upsert fell back to find-then-save: ${error.message}`,
+      );
       const existingAssessment = await this.assessmentTrackerRepo.findOne({
         where: { assessTrackingId: assessmentData.assessTrackingId },
       });
-
       if (existingAssessment) {
         return this.assessmentTrackerRepo.update(
           { assessTrackingId: assessmentData.assessTrackingId },
           assessmentData,
         );
-      } else {
-        return this.assessmentTrackerRepo.save(assessmentData);
       }
+      return this.assessmentTrackerRepo.save(assessmentData);
     }
   }
 
@@ -565,49 +589,38 @@ export class DatabaseService {
   }
 
   async upsertCourseTracker(courseTrackerData: Partial<CourseTracker>) {
+    // One row per user + course + tenant. The certificate ID is filled in later,
+    // when the course is completed, so it is updated rather than part of the key.
+    const overwrite = this.definedColumns(courseTrackerData, {
+      courseName: 'CourseName',
+      courseTrackingStatus: 'CourseTrackingStatus',
+      certificateId: 'CertificateID',
+      courseTrackingStartDate: 'CourseTrackingStartDate',
+      courseTrackingEndDate: 'CourseTrackingEndDate',
+    });
     try {
-      // Use database-level upsert with ON CONFLICT to avoid race conditions
-      const result = await this.courseTrackerRepo
+      // Needs the unique key "UQ_CourseTracker_user_course_tenant" from the migrations.
+      return await this.courseTrackerRepo
         .createQueryBuilder()
         .insert()
         .into(CourseTracker)
         .values(courseTrackerData)
-        .orUpdate(
-          [
-            'courseName',
-            'courseTrackingStatus',
-            'courseTrackingStartDate',
-            'courseTrackingEndDate',
-          ],
-          ['userId', 'courseId', 'tenantId', 'certificateId'],
-        )
+        .orUpdate(overwrite, ['UserID', 'CourseID', 'TenantID'])
         .execute();
-
-      return result;
     } catch (error) {
-      // Fallback to the original method if the database doesn't support UPSERT
-      const existingTracker = await this.courseTrackerRepo.findOne({
-        where: {
-          userId: courseTrackerData.userId,
-          courseId: courseTrackerData.courseId,
-          tenantId: courseTrackerData.tenantId,
-          certificateId: courseTrackerData.certificateId,
-        },
-      });
-
+      this.logger.warn(
+        `Course tracker upsert fell back to find-then-save: ${error.message}`,
+      );
+      const key = {
+        userId: courseTrackerData.userId,
+        courseId: courseTrackerData.courseId,
+        tenantId: courseTrackerData.tenantId,
+      };
+      const existingTracker = await this.courseTrackerRepo.findOne({ where: key });
       if (existingTracker) {
-        return this.courseTrackerRepo.update(
-          {
-            userId: courseTrackerData.userId,
-            courseId: courseTrackerData.courseId,
-            tenantId: courseTrackerData.tenantId,
-            certificateId: courseTrackerData.certificateId,
-          },
-          courseTrackerData,
-        );
-      } else {
-        return this.courseTrackerRepo.save(courseTrackerData);
+        return this.courseTrackerRepo.update(key, courseTrackerData);
       }
+      return this.courseTrackerRepo.save(courseTrackerData);
     }
   }
 
@@ -634,71 +647,45 @@ export class DatabaseService {
   }
 
   async upsertContentTracker(contentTrackerData: Partial<ContentTracker>) {
+    contentTrackerData.updatedAt = new Date();
+    // CourseID is part of the primary key; content tracked outside a course uses ''.
+    if (contentTrackerData.courseId == null) {
+      contentTrackerData.courseId = '';
+    }
+    const overwrite = this.definedColumns(contentTrackerData, {
+      contentName: 'ContentName',
+      contentTrackingStatus: 'ContentTrackingStatus',
+      timeSpent: 'TimeSpent',
+      unitId: 'UnitID',
+      updatedAt: 'UpdatedAt',
+    });
     try {
-      // Set updatedAt timestamp
-      contentTrackerData.updatedAt = new Date();
-
-      // Use database-level upsert with ON CONFLICT to avoid race conditions
-      const result = await this.contentTrackerRepo
+      // Conflict target is the table's primary key (UserID, ContentID, TenantID, CourseID).
+      return await this.contentTrackerRepo
         .createQueryBuilder()
         .insert()
         .into(ContentTracker)
         .values(contentTrackerData)
-        .orUpdate(
-          [
-            'contentName',
-            'contentTrackingStatus',
-            'timeSpent',
-            'unitId',
-            'updatedAt',
-          ],
-          ['userId', 'contentId', 'tenantId'],
-        )
+        .orUpdate(overwrite, ['UserID', 'ContentID', 'TenantID', 'CourseID'])
         .execute();
-
-      return result;
     } catch (error) {
-      // Fallback to the original method if the database doesn't support UPSERT
-      try {
-        const existingTracker = await this.contentTrackerRepo.findOne({
-          where: {
-            userId: contentTrackerData.userId,
-            contentId: contentTrackerData.contentId,
-            tenantId: contentTrackerData.tenantId,
-          },
-        });
-
-        if (existingTracker) {
-          // Only update if status is different or time spent has changed
-          if (
-            existingTracker.contentTrackingStatus !==
-            contentTrackerData.contentTrackingStatus ||
-            existingTracker.timeSpent !== contentTrackerData.timeSpent
-          ) {
-            const updateResult = await this.contentTrackerRepo.update(
-              {
-                userId: contentTrackerData.userId,
-                contentId: contentTrackerData.contentId,
-                tenantId: contentTrackerData.tenantId,
-              },
-              contentTrackerData,
-            );
-            return updateResult;
-          } else {
-            return { affected: 0 };
-          }
-        } else {
-          const saveResult =
-            await this.contentTrackerRepo.save(contentTrackerData);
-          return saveResult;
-        }
-      } catch (fallbackError) {
-        throw fallbackError;
+      this.logger.warn(
+        `Content tracker upsert fell back to find-then-save: ${error.message}`,
+      );
+      const key = {
+        userId: contentTrackerData.userId,
+        contentId: contentTrackerData.contentId,
+        tenantId: contentTrackerData.tenantId,
+        courseId: contentTrackerData.courseId,
+      };
+      const existingTracker = await this.contentTrackerRepo.findOne({ where: key });
+      if (existingTracker) {
+        return this.contentTrackerRepo.update(key, contentTrackerData);
       }
+      return this.contentTrackerRepo.save(contentTrackerData);
     }
   }
 
-  // Registration Tracker methods
   async saveRegistrationTrackerData(data: Partial<RegistrationTracker>) {
     return this.registrationTrackerRepo.save(data);
   }
